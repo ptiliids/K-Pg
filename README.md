@@ -97,7 +97,7 @@ python kpg.py
 - Windows: `build_windows.bat` 실행 → `dist\K-Pg\K-Pg.exe` (폴더형, 실행이 빠름)
   - exe 파일 하나로 만들려면 `build_windows_onefile.bat` 실행 → `dist\K-Pg.exe` (실행할 때마다 몇 초 더 걸림)
   - 설치 파일이 필요하면 `installer/KPg_setup.iss`를 [Inno Setup](https://jrsoftware.org/isinfo.php)으로 컴파일합니다.
-- macOS: 맥에서 `./build_mac.sh` 실행 → `dist/K-Pg.app`
+- macOS: 맥에서 `bash build_mac.sh` 실행 → `dist/K-Pg.app`
   - 애플 실리콘 맥에서 빌드한 앱은 인텔 맥에서 실행되지 않습니다.
 
 ### 저장소 구성
