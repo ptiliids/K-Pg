@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# PyInstaller 빌드 결과
+build/
+dist/
+*.spec
+
+# 설치 파일 빌드 결과
+installer/output/
+
+# API 키가 들어 있을 수 있는 파일 — 절대 올리지 않음
+config.json
+keys.json
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
