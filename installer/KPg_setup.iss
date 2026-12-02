@@ -4,14 +4,14 @@
 ;   1) PyInstaller를 --onedir 로 빌드해 dist\K-Pg\ 폴더를 만든다
 ;   2) 저장소의 installer 폴더에 있는 이 파일을 그대로 쓴다 (경로는 저장소 최상위 기준)
 ;   3) Inno Setup Compiler로 열고 [Build] > [Compile] (또는 Ctrl+F9)
-;   4) installer\output\K-Pg_1.3_Setup.exe 가 생성됨 → 이 파일 하나만 배포
+;   4) installer\output\K-Pg_1.3.1_Setup.exe 가 생성됨 → 이 파일 하나만 배포
 ;
 ; 버전을 올릴 때는 아래 MyAppVersion 만 바꾸면 된다. (AppId 는 절대 바꾸지 말 것:
 ; 같은 AppId 여야 새 버전이 기존 설치를 덮어쓰고 제거 목록에도 하나로 남는다)
 
 #define MyAppName      "K-Pg"
 #define MyAppFullName  "Korea – Point georeferencer"
-#define MyAppVersion   "1.3"
+#define MyAppVersion   "1.3.1"
 #define MyAppPublisher "Taeyoung Jang"
 #define MyAppContact   "ptiliids@gmail.com"
 #define MyAppExeName   "K-Pg.exe"

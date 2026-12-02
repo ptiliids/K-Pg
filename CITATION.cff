@@ -7,8 +7,9 @@ authors:
     given-names: Taeyoung
     email: ptiliids@gmail.com
     orcid: "https://orcid.org/0000-0001-8560-752X"
-version: "1.3"
-date-released: 2026-12-01
+version: "1.3.1"
+date-released: 2026-12-02
+doi: 10.5281/zenodo.24716818
 repository-code: "https://github.com/ptiliids/K-Pg"
 license: MIT
 keywords:

@@ -83,11 +83,14 @@ DEV_MODE = False
 # 오른쪽 아래에 표시할 제작자 정보 (빈칸이면 표시 안 함)
 CREATOR_NAME = "Taeyoung Jang"                  # 이름 / 소속
 CREATOR_EMAIL = "ptiliids@gmail.com"     # 이메일 (빈칸이면 생략)
-APP_VERSION = "1.3 (01.XII.2026)"
+APP_VERSION = "1.3.1 (02.XII.2026)"
 # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
 # 우하단 버전을 누르면 열리는 패치노트 (새 버전은 맨 위에 추가)
 PATCH_NOTES = [
+    ("1.3.1", "02.XII.2026", [
+        "버그픽스: API 키 창을 연 뒤 프로그램을 끌 때 오류가 나던 문제 수정",
+    ]),
     ("1.3", "01.XII.2026", [
         "개인 API 키 사용: 오른쪽 위 <b>[API 키]</b> 버튼에서 직접 발급받은 키 입력",
         "API 키 발급 방법 안내와 <b>연결 테스트</b> 추가, 처음 실행할 때 자동으로 안내",
@@ -1157,6 +1160,7 @@ def show_key_guide(parent):
     lay.addWidget(tb)
     lay.addWidget(btns)
     dlg.exec()
+    dlg.deleteLater()
 
 
 def test_keys(keys):
@@ -1542,6 +1546,7 @@ class MainWindow(QMainWindow):
             "<span style='color:#777'>출처: 환경부 환경공간정보서비스(EGIS)</span>"
             "</body></html>", QUrl("http://localhost/"))
         QVBoxLayout(dlg).addWidget(view)
+        dlg.setAttribute(Qt.WA_DeleteOnClose)
         dlg.show()
 
     def reset_layers(self):
@@ -1593,10 +1598,13 @@ class MainWindow(QMainWindow):
     # ── 설정
     def open_settings(self, first_run=False):
         dlg = SettingsDialog(load_user_keys(), self, first_run=first_run)
-        if dlg.exec() == QDialog.Accepted:
+        ok = dlg.exec() == QDialog.Accepted
+        values = dlg.values()
+        dlg.deleteLater()     # 닫힌 창을 바로 정리 (남겨 두면 종료할 때 메모리 오류가 날 수 있음)
+        if ok:
             old_js = self.cfg.get("kakao_js_key")
             try:
-                save_user_keys(dlg.values())
+                save_user_keys(values)
             except OSError as e:
                 QMessageBox.warning(self, "저장 실패", f"API 키를 저장하지 못했습니다:\n{e}")
             self.cfg = load_config()
@@ -1919,6 +1927,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(tb)
         lay.addWidget(btns)
         dlg.exec()
+        dlg.deleteLater()
 
     def _save_label_order(self, on):
         self.store.data["options"]["label_desc"] = bool(on)

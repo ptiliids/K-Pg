@@ -1,5 +1,7 @@
 # K-Pg · Korea – Point georeferencer
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24716818.svg)](https://doi.org/10.5281/zenodo.24716818)
+
 > **English summary**
 > K-Pg is a desktop tool for taxonomists who need to georeference collecting localities in South Korea and write specimen labels. It finds addresses and coordinates (DMS/DD) on Kakao Map, looks up elevation and the nearest mountain, and produces English addresses and ready-to-paste label lines. It was developed as an alternative because access to coordinate (GPS) information in Google Maps and Google Earth is restricted for South Korea.
 >
@@ -119,7 +121,11 @@ API 키는 저장소에 들어 있지 않습니다. 각자 발급받은 키는 �
 
 연구에 K-Pg를 사용하셨다면 반드시 인용하실 필요는 없지만, 가능하면 아래와 같이 인용해 주시면 감사하겠습니다.
 
-> Jang, T. (2026) K-Pg: Korea – Point georeferencer. Version 1.3. Available from: https://github.com/ptiliids/K-Pg
+> Jang, T. (2026) K-Pg: Korea – Point georeferencer [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24716818
+
+위 DOI는 모든 버전을 가리키며 항상 최신 버전으로 연결됩니다. 사용한 버전을 정확히 밝히고 싶다면 [Zenodo 페이지](https://doi.org/10.5281/zenodo.24716818)에서 해당 버전의 DOI를 확인해 주세요.
+
+GitHub 저장소 오른쪽의 **Cite this repository**에서 BibTeX·APA 형식으로도 받을 수 있습니다.
 
 ---
 
@@ -134,7 +140,7 @@ API 키는 저장소에 들어 있지 않습니다. 각자 발급받은 키는 �
 
 ## 관련 프로그램
 
-- [P-Tr · Points to Range](https://github.com/ptiliids/P-Tr): 좌표로 종 분포 지도를 그리는 프로그램. K-Pg로 확인한 채집지 좌표로 분포 지도를 그릴 수 있습니다.
+- [P-Tr · Points to Range](https://github.com/ptiliids/P-Tr) ([doi:10.5281/zenodo.24707600](https://doi.org/10.5281/zenodo.24707600)): 좌표로 종 분포 지도를 그리는 프로그램. K-Pg로 확인한 채집지 좌표로 분포 지도를 그릴 수 있습니다.
 
 ## 만든 사람·라이선스
 
