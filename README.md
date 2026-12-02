@@ -84,8 +84,8 @@ K-Pg는 지도와 주소 검색에 **카카오맵 API**를 씁니다. 각자 무
 
 ### 실행 파일로 쓰기
 [Releases](https://github.com/ptiliids/K-Pg/releases)에서 운영체제에 맞는 파일을 받습니다.
-- Windows: 설치 파일, 또는 압축 파일을 풀어 `K-Pg.exe` 실행
-- macOS: `K-Pg.app`
+- Windows: `K-Pg.exe`를 받아 바로 실행 (설치 불필요)
+- macOS (Apple Silicon, M1 이상): macOS용 압축 파일을 풀어 `K-Pg.app` 실행 (인텔 맥은 지원하지 않습니다)
   - 처음 열 때 "확인되지 않은 개발자" 경고가 뜨면 앱을 **우클릭 → 열기**로 엽니다.
   - "손상되었기 때문에 열 수 없습니다"가 뜨면 터미널에서 `xattr -cr /Applications/K-Pg.app`을 실행합니다.
 
@@ -141,6 +141,12 @@ GitHub 저장소 오른쪽의 **Cite this repository**에서 BibTeX·APA 형식�
 ## 관련 프로그램
 
 - [P-Tr · Points to Range](https://github.com/ptiliids/P-Tr) ([doi:10.5281/zenodo.24707600](https://doi.org/10.5281/zenodo.24707600)): 좌표로 종 분포 지도를 그리는 프로그램. K-Pg로 확인한 채집지 좌표로 분포 지도를 그릴 수 있습니다.
+
+## 감사의 말
+
+macOS(Apple Silicon)용 앱 빌드와 테스트를 도와준 [최연재 박사님](https://github.com/Yeon-Jay)께 감사드립니다.
+
+*Thanks to [Dr. Yeon-Jae Choi](https://github.com/Yeon-Jay) for building and testing the macOS (Apple Silicon) version.*
 
 ## 만든 사람·라이선스
 
