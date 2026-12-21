@@ -23,7 +23,10 @@ K-Pg는 **분류학 연구를 위한 채집지 좌표 정보와 표본 레이블
 - 주소·장소명·좌표(DD / 도분초) 검색, 지도 클릭으로 지점 조회
 - 도로명·지번 주소, 영문 주소(산 지번 포함), 영문 행정구역, 가까운 산(Mt. ○○san)
 - 좌표 DMS·DD·DDM, 고도, 환경부 토지피복·국립공원 식생
-- 라벨용 한 줄 복사 (예: `Korea: Gyeongbuk Prov. 1344, Gyeonggam-ro, Gyeongju-si, 35°48'58.4"N 129°20'59.5"E, 279 m`)
+- 라벨용 한 줄 복사 (예: `Korea: Chungbuk Prov. 1, Chungdae-ro, Seowon-gu, Cheongju-si, 36°37'32.2"N 127°27'21.3"E, 71 m`)
+  - **라벨 형식**을 직접 정할 수 있음 (1.4): `{PROV}` `{MCITY}` `{en_road}` `{kr_JIBUN}` `{MTN}` `{DMS}` `{ELEV}` 등 21개 항목과 글자를 섞어 씀
+  - 예: `South Korea, {PROV_code}{MCITY}, {en_ROAD}, {DMS}, alt. {ELEV}` → `South Korea, CB, Cheongju-si, Seowon-gu, Chungdae-ro 1, 36°37'32.2"N 127°27'21.3"E, alt. 71 m`
+  - 전체 항목과 예시는 프로그램의 **[항목 보기]**에서 확인
 - 지도 레이어(스카이뷰·지형·등고선·지적편집도·로드뷰), 최근 기록·즐겨찾기
 
 ---

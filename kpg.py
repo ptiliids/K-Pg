@@ -14,6 +14,7 @@ K-Pg (Korea – Point georeferencer) — 카카오맵 기반 주소 · 영문주
     · 건물 주소가 없는 지점(산 지번 등)은 행정구역(리·면·군·도)까지만 영문 표기
   - 고도: Open-Meteo (Copernicus DEM GLO-90) → 실패 시 OpenTopoData (SRTM 30 m)
   - 항목별 복사 / 전체 복사 / 라벨용 한 줄 복사
+  - [1.4] 라벨 형식 직접 지정 ({PROV} {MCITY} {en_road} {kr_JIBUN} {DMS} {ELEV} … 항목과 [ ] 괄호)
   - [1.1] 검색 초기화 버튼, 최근 조회 지점 10개·즐겨찾기 (사용자 AppData 폴더에 저장)
   - [1.1] 환경부 토지피복지도(2025 중분류)·국립공원 정밀식생도 레이어와 지점별 분류 조회
           (환경공간정보서비스 WMS, 키 불필요)
@@ -83,11 +84,25 @@ DEV_MODE = False
 # 오른쪽 아래에 표시할 제작자 정보 (빈칸이면 표시 안 함)
 CREATOR_NAME = "Taeyoung Jang"                  # 이름 / 소속
 CREATOR_EMAIL = "ptiliids@gmail.com"     # 이메일 (빈칸이면 생략)
-APP_VERSION = "1.3.1 (02.XII.2026)"
+APP_VERSION = "1.4 (21.XII.2026)"
 # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
 # 우하단 버전을 누르면 열리는 패치노트 (새 버전은 맨 위에 추가)
 PATCH_NOTES = [
+    ("1.4", "21.XII.2026", [
+        "라벨용 한 줄 복사: <b>라벨 형식</b> 칸에 글자와 {항목}을 섞어 원하는 형식으로 지정 "
+        "(기본 형식은 이전과 같음, 설정 기억)",
+        "라벨 항목 21개: 도(약칭·전체 이름·코드)·광역시, 영문·한글 도로명·지번 주소(소문자 작은 지역부터 / 대문자 큰 지역부터), 산, 좌표, 고도 — "
+        "<b>항목 보기</b>에서 확인, <b>미리보기</b>로 결과 확인",
+        "[ ] 괄호 안 글자는 항목이 비면 함께 빠지고, 값이 없는 칸은 쉼표와 함께 자동으로 정리",
+        "'지번 주소 우선' 체크박스는 형식의 지번 항목({en_jibun} 등)으로 대신 (전에 켜 둔 설정은 자동 반영)",
+        "'산 이름 포함'은 형식의 {MTN}을 켜고 끄는 체크박스로 (기본 형식에 [{MTN}, ] 포함, 중복 표기 해결)",
+        "<b>기본값</b> 직접 지정: 항목 보기 창 아래쪽에서 [기본값] 버튼이 넣을 형식을 바꿀 수 있음",
+        "'큰 단위부터' → <b>영문 주소 큰 단위부터</b> (선택 지점 정보 표시에만 적용)",
+        "전남광주통합특별시(2026.7.1 통합): 라벨에는 옛 단위로 표기 — 옛 광주 5개 구는 Gwangju, "
+        "나머지 시·군은 Jeonnam Prov. (이전에는 모두 Jeonnam Prov.로 나옴)",
+        "오류 안내를 짧게 정리하고 API 키가 화면에 보이지 않게 함, 영문주소 서버 연결이 끊기면 한 번 더 시도",
+    ]),
     ("1.3.1", "02.XII.2026", [
         "버그픽스: API 키 창을 연 뒤 프로그램을 끌 때 오류가 나던 문제 수정",
     ]),
@@ -357,6 +372,27 @@ class ApiError(Exception):
     pass
 
 
+_URL_RE = re.compile(r"https?://[^\s'\"<>)]+")
+
+
+def net_error_text(e):
+    """오류를 화면에 보여 줄 짧은 문장으로. 주소창 형태의 URL은 '?' 뒤(API 키가 들어 있음)를 지움."""
+    host = ""
+    req = getattr(e, "request", None)
+    if req is not None and getattr(req, "url", None):
+        host = req.url.split("/")[2] if "://" in req.url else ""
+    where = f"{host} " if host else ""
+    if isinstance(e, requests.exceptions.Timeout):
+        return f"{where}서버 응답 시간 초과 — 잠시 후 다시 시도하세요."
+    if isinstance(e, requests.exceptions.SSLError):
+        return f"{where}보안 연결(SSL) 실패 — 백신·프록시 설정을 확인하세요."
+    if isinstance(e, requests.exceptions.ConnectionError):
+        return f"{where}서버에 연결하지 못했습니다 — 인터넷 연결을 확인하거나 잠시 후 다시 시도하세요."
+    if isinstance(e, requests.exceptions.HTTPError) and e.response is not None:
+        return f"{where}서버 오류 (HTTP {e.response.status_code})"
+    return _URL_RE.sub(lambda m: m.group(0).split("?")[0], str(e))
+
+
 class KakaoLocal:
     BASE = "https://dapi.kakao.com/v2/local"
 
@@ -419,10 +455,16 @@ class JusoEnglish:
 
     def search(self, keyword, count=5):
         kw = re.sub(r"[%=><\[\]]", " ", keyword).strip()
-        r = requests.get(self.URL, timeout=TIMEOUT, params={
-            "confmKey": self.key, "currentPage": 1, "countPerPage": count,
-            "keyword": kw, "resultType": "json",
-        })
+        params = {"confmKey": self.key, "currentPage": 1, "countPerPage": count,
+                  "keyword": kw, "resultType": "json"}
+        for attempt in (1, 2):           # 연결 실패·시간 초과는 0.7초 쉬고 한 번 더
+            try:
+                r = requests.get(self.URL, timeout=TIMEOUT, params=params)
+                break
+            except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
+                if attempt == 2:
+                    raise
+                time.sleep(0.7)
         r.raise_for_status()
         res = r.json().get("results", {})
         common = res.get("common", {})
@@ -475,6 +517,7 @@ def _region_from_item(item, dropped=()):
 
 # 라벨용 광역 단위 축약 (도 → "OO Prov.", 특별·광역시 → 도시명)
 _TOP_LEVEL = [
+    (r"jeonnam-?gwangju", "Jeonnam-Gwangju"),     # 2026.7.1 통합 → _split_merged에서 옛 단위로 나눔
     (r"gyeonggi", "Gyeonggi Prov."),
     (r"gangwon", "Gangwon Prov."),
     (r"chungcheongbuk|chungbuk", "Chungbuk Prov."),
@@ -488,6 +531,26 @@ _TOP_LEVEL = [
     (r"incheon", "Incheon"), (r"gwangju", "Gwangju"), (r"daejeon", "Daejeon"),
     (r"ulsan", "Ulsan"), (r"sejong", "Sejong"),
 ]
+
+
+# 통합특별시 → 옛 광역 단위로 나눠 표기 (라벨·문헌과 이어지도록)
+# (통합 이름, 옛 특별·광역시, 그 시에 속했던 자치구[영문·한글], 나머지 지역의 옛 도)
+_MERGED = [
+    ("Jeonnam-Gwangju", "Gwangju", "광주",
+     {"dong-gu", "seo-gu", "nam-gu", "buk-gu", "gwangsan-gu", "동구", "서구", "남구", "북구", "광산구"},
+     "Jeonnam Prov."),
+]
+
+
+_OLD_PROV_FULL = {"Jeonnam Prov.": "Jeollanam-do"}   # 통합 전 영문 도 이름 (PROV_FULL용)
+
+
+def _split_merged(top, sgg):
+    """통합특별시면 시·군·구(sgg)를 보고 옛 단위로: 'Jeonnam-Gwangju' + 'Seo-gu' → 'Gwangju'."""
+    for name, city, _ko, gus, prov in _MERGED:
+        if top == name:
+            return city if (sgg or "").strip().lower() in gus else prov
+    return top
 
 
 def _abbrev_top(name):
@@ -521,7 +584,7 @@ def romanize(word):
         else:
             syl.append([None, ch, None, None])
     out = []
-    for i, (cho, jung, jong, cho_idx) in enumerate(syl):
+    for i, (cho, jung, jong, _) in enumerate(syl):
         if cho is None:                     # 한글이 아닌 글자
             out.append(jung)
             continue
@@ -558,15 +621,21 @@ def mountain_en(name_ko):
     return f"{en} Peak" if words and words[-1].endswith("봉") else en
 
 
+_PAREN_TAIL_RE = re.compile(r"\s*\([^)]*\)\s*$")                # 주소 끝의 (참고항목)
+_LEAD_NUM_RE = re.compile(r"^((?:San\s+)?\d+(?:-\d+)?)\s+(?=[A-Za-z])")
+_ZIP_COUNTRY_RE = re.compile(r"\d{5}|(Republic of )?Korea", re.I)
+_EN_NUM_RE = re.compile(r"(San\s+)?\d+(-\d+)?")
+_KO_NUM_RE = re.compile(r"\d+(-\d+)?|산")
+
+
 def order_en(addr, descending):
     """공식 영문 주소(작은 단위 → 큰 단위)를 화면 표시용으로 정렬.
-    descending: '1344, Gyeonggam-ro, Gyeongju-si, Gyeongsangbuk-do'
-              → 'Gyeongsangbuk-do, Gyeongju-si, Gyeonggam-ro 1344'"""
+    descending: '1, Chungdae-ro, Seowon-gu, Cheongju-si, Chungcheongbuk-do'
+              → 'Chungcheongbuk-do, Cheongju-si, Seowon-gu, Chungdae-ro 1'"""
     if not addr or not descending:
         return addr
-    a = re.sub(r"^((?:San\s+)?\d+(?:-\d+)?)\s+(?=[A-Za-z])", r"\1, ", addr.strip())
-    parts = [x.strip() for x in a.split(",") if x.strip()]
-    if len(parts) >= 2 and re.fullmatch(r"(San\s+)?\d+(-\d+)?", parts[0]):
+    parts = _split_csv(_LEAD_NUM_RE.sub(r"\1, ", addr.strip()))
+    if len(parts) >= 2 and _EN_NUM_RE.fullmatch(parts[0]):
         num = parts.pop(0)
         parts[0] = f"{parts[0]} {num}"
     return ", ".join(reversed(parts))
@@ -579,45 +648,295 @@ def order_region(region_large_to_small, descending):
     return ", ".join(reversed([x.strip() for x in region_large_to_small.split(",") if x.strip()]))
 
 
-def label_address(road_en, jibun_en, region_en, descending=False, prefer_jibun=False,
-                  mountain=""):
-    """라벨용 주소.
-    도: 'Korea: Gyeongbuk Prov. 1344, Gyeonggam-ro, Gyeongju-si'
-    특별·광역시: 'Korea: 161, Sajik-ro, Jongno-gu, Seoul'
-    도로명 → 지번 → 행정구역 순으로 있는 것을 사용 (prefer_jibun 이면 지번 → 도로명)."""
-    first, second = (jibun_en, road_en) if prefer_jibun else (road_en, jibun_en)
-    src = (first or second or "").strip()
+_METRO = {"Seoul", "Busan", "Daegu", "Incheon", "Gwangju", "Daejeon", "Ulsan", "Sejong"}
+
+
+def _split_csv(text):
+    return [x.strip() for x in text.split(",") if x.strip()]
+
+
+def _label_parts(road_en, jibun_en, region_en):
+    """라벨용 주소 조각 → (광역 단위 축약, 나머지[작은 단위부터])."""
+    return _label_parts_full(road_en, jibun_en, region_en)[1:]
+
+
+def _label_parts_full(road_en, jibun_en, region_en):
+    """라벨용 주소 조각 → (영문 광역 이름 원문, 광역 단위 축약, 나머지[작은 단위부터]).
+    도로명 → 지번 → 행정구역 순으로 있는 것을 사용."""
+    src = (road_en or jibun_en or "").strip()
     if src:
-        src = re.sub(r"\s*\([^)]*\)\s*$", "", src)               # 끝의 (참고항목) 제거
-        src = re.sub(r"^((?:San\s+)?\d+(?:-\d+)?)\s+(?=[A-Za-z])", r"\1, ", src)
-        parts = [x.strip() for x in src.split(",") if x.strip()]
-        while parts and re.fullmatch(r"\d{5}|(Republic of )?Korea", parts[-1], re.I):
+        src = _PAREN_TAIL_RE.sub("", src)
+        src = _LEAD_NUM_RE.sub(r"\1, ", src)
+        parts = _split_csv(src)
+        while parts and _ZIP_COUNTRY_RE.fullmatch(parts[-1]):
             parts.pop()                                          # 우편번호·국가명 제거
         if not parts:
-            return "Korea"
-        top, rest = parts[-1], parts[:-1]
-    elif region_en.strip():
-        parts = [x.strip() for x in region_en.split(",") if x.strip()]
-        top, rest = parts[0], list(reversed(parts[1:]))          # 광역 → 세부를 뒤집음
+            return "", "", []
+        rest = parts[:-1]
+        return parts[-1], _split_merged(_abbrev_top(parts[-1]), rest[-1] if rest else ""), rest
+    if region_en.strip():
+        parts = _split_csv(region_en)
+        top = _split_merged(_abbrev_top(parts[0]), parts[1] if len(parts) > 1 else "")
+        return parts[0], top, list(reversed(parts[1:]))           # 광역 → 세부를 뒤집음
+    return "", "", []
+
+
+def _descend(rest):
+    """작은 단위부터인 조각을 큰 단위부터로 (번지·건물번호는 도로명/리 뒤에 붙임)."""
+    parts = list(reversed(rest))
+    if len(parts) >= 2 and _EN_NUM_RE.fullmatch(parts[-1]):
+        num = parts.pop()
+        parts[-1] = f"{parts[-1]} {num}"
+    return parts
+
+
+# ───────────────────────── 라벨 형식 (템플릿) ─────────────────────────
+LABEL_DEFAULT_TEMPLATE = "Korea: [{PROV} Prov. ][{MTN}, ]{en_road}, {DMS}, {ELEV}"
+LABEL_TEMPLATE_VERSION = 6   # 저장된 형식이 이보다 오래되면 migrate_label_template로 고침
+
+# 도 약칭 코드 (국내 곤충 분류 논문에서 흔히 쓰는 두 글자)
+PROV_CODES = {"Gyeonggi": "GG", "Gangwon": "GW", "Chungbuk": "CB", "Chungnam": "CN",
+              "Jeonbuk": "JB", "Jeonnam": "JN", "Gyeongbuk": "GB", "Gyeongnam": "GN", "Jeju": "JJ"}
+
+# (표기, 설명, 예시) — 대소문자를 구분합니다
+LABEL_FIELDS = [
+    ("{PROV}", "도 약칭 (특별·광역시이면 비어 있음)", "Chungbuk"),
+    ("{PROV_FULL}", "도 전체 이름 (특별·광역시이면 비어 있음)", "Chungcheongbuk-do"),
+    ("{PROV_code}", "도 약칭 코드", "CB (경기 GG, 강원 GW, 충남 CN, 전북 JB, 전남 JN, 경북 GB, 경남 GN, 제주 JJ)"),
+    ("{MCITY}", "특별·광역시 (도이면 비어 있음)", "(충북대는 빈칸) / 서울이면 Seoul"),
+    ("{en_road}", "영문 도로명주소 · 작은 지역부터 (없으면 지번)", "1, Chungdae-ro, Seowon-gu, Cheongju-si"),
+    ("{en_ROAD}", "영문 도로명주소 · 큰 지역부터 (없으면 지번)", "Cheongju-si, Seowon-gu, Chungdae-ro 1"),
+    ("{en_jibun}", "영문 지번주소 · 작은 지역부터", "12, Gaesin-dong, Seowon-gu, Cheongju-si"),
+    ("{en_JIBUN}", "영문 지번주소 · 큰 지역부터", "Cheongju-si, Seowon-gu, Gaesin-dong 12"),
+    ("{kr_road}", "한글 도로명주소 · 작은 지역부터 (없으면 지번)", "충대로 1, 서원구, 청주시"),
+    ("{kr_ROAD}", "한글 도로명주소 · 큰 지역부터 (없으면 지번)", "청주시 서원구 충대로 1"),
+    ("{kr_jibun}", "한글 지번주소 · 작은 지역부터", "개신동 12, 서원구, 청주시"),
+    ("{kr_JIBUN}", "한글 지번주소 · 큰 지역부터", "청주시 서원구 개신동 12"),
+    ("{MTN}", "가까운 산에서 고른 산 이름 ('산 이름 포함'을 끄면 비어 있음)", "Mt. Guryongsan"),
+    ("{KO}", "한글 주소 (도로명, 없으면 지번)", "충청북도 청주시 서원구 충대로 1"),
+    ("{DMS}", "좌표 · 도분초", "36°37'32.2\"N 127°27'21.3\"E"),
+    ("{DD}", "좌표 · 십진수", "36.625602, 127.455906"),
+    ("{DDM}", "좌표 · 도 + 십진 분", "36°37.536'N 127°27.354'E"),
+    ("{LAT}", "위도 (십진수)", "36.625602"),
+    ("{LON}", "경도 (십진수)", "127.455906"),
+    ("{ELEV}", "고도 (단위 포함)", "71 m"),
+    ("{ELEV_NUM}", "고도 숫자만", "71"),
+]
+_LABEL_KEYS = {f[0][1:-1] for f in LABEL_FIELDS}
+
+
+def label_unknown(template):
+    """형식에 쓴 {…} 중 알 수 없는 항목 목록."""
+    return [m for m in _ITEM.findall(template) if m not in _LABEL_KEYS]
+
+
+_ITEM = re.compile(r"\{([^{}]*)\}")
+_GROUP_RE = re.compile(r"\[([^\[\]]*)\]")
+_SEP_RE = re.compile(r"(\s*[,;]\s*)")
+_SPACES_RE = re.compile(r"[ \t]{2,}")
+
+
+def _items(text):
+    return [k for k in _ITEM.findall(text) if k in _LABEL_KEYS]
+
+
+def fill_label(template, values):
+    """형식의 {항목}을 값으로 채움. 모르는 {항목}은 그대로 둠 (미리보기에서 바로 보이도록).
+    - [ … ] : 안의 항목 중 하나라도 비면 괄호 안 전체를 뺌 (항목이 없는 [ ]는 글자 그대로)
+    - 쉼표·세미콜론으로 나뉜 한 칸의 항목이 모두 비면 그 칸을 구분자와 함께 뺌"""
+    def group(m):
+        ks = _items(m.group(1))
+        if not ks:
+            return m.group(0)
+        return m.group(1) if all(values.get(k) for k in ks) else ""
+    t = _GROUP_RE.sub(group, template)
+    pieces = _SEP_RE.split(t)
+    segs, seps = pieces[0::2], pieces[1::2]
+    out, started = "", False
+    for i, seg in enumerate(segs):
+        ks = _items(seg)
+        if ks and not any(values.get(k) for k in ks):
+            continue                                   # 빈 칸은 구분자와 함께 뺌
+        if started:
+            out += seps[i - 1]
+        out += seg
+        started = True
+    out = _ITEM.sub(lambda m: values.get(m.group(1), "") if m.group(1) in _LABEL_KEYS else m.group(0), out)
+    return _SPACES_RE.sub(" ", out).strip()
+
+
+def _ko_parts(road, jibun):
+    """한글 주소 → (광역 단위, 나머지[큰 단위부터]). 번지·건물번호는 앞 조각에 붙임.
+    '충북 보은군 속리산면 사내리 산 1' → ('충북', ['보은군', '속리산면', '사내리 산 1'])"""
+    src = _PAREN_TAIL_RE.sub("", (road or jibun or "").strip())
+    toks = src.split()
+    if not toks:
+        return "", []
+    top, out = toks[0], []
+    for t in toks[1:]:
+        if out and (_KO_NUM_RE.fullmatch(t) or out[-1].endswith(" 산") or out[-1] == "산"):
+            out[-1] = f"{out[-1]} {t}"          # 번지·'산 1'·건물번호는 앞 조각에 붙임
+        else:
+            out.append(t)
+    return top, out
+
+
+def label_values(pt, mountain="", use_mcity=False):
+    """선택 지점 정보(pt) → 라벨 형식에 넣을 값들.
+    use_mcity: 형식에 {MCITY}가 있으면 True — 특별·광역시를 {MCITY} 자리에 두고 주소에서 뺌.
+    없으면 특별·광역시는 주소 항목의 소문자판(작은 지역부터) 맨 끝 / 대문자판 맨 앞에 들어감."""
+    road_en, jibun_en, region_en = pt.get("road_en", ""), pt.get("jibun_en", ""), pt.get("region_en", "")
+    raw_top, top, rest = _label_parts_full(road_en, jibun_en, region_en)
+    metro = top in _METRO
+    prov = "" if metro else re.sub(r"\s*Prov\.$", "", top)
+    if metro or not top:
+        prov_full = ""
+    elif _abbrev_top(raw_top) == top:
+        prov_full = raw_top                     # 주소에 적힌 그대로 (Chungcheongbuk-do 등)
     else:
-        return "Korea"
-    top = _abbrev_top(top)
-    mt = [mountain] if mountain else []      # 산 이름은 도·광역시 바로 뒤에
-    if descending:
-        # 큰 단위부터: 'Korea: Gyeongbuk Prov., Gyeongju-si, Gyeonggam-ro 1344'
-        #              'Korea: Seoul, Jongno-gu, Sajik-ro 161'
-        parts = list(reversed(rest))
-        if len(parts) >= 2 and re.fullmatch(r"(San\s+)?\d+(-\d+)?", parts[-1]):
-            num = parts.pop()                  # 번지·건물번호는 도로명/리 뒤에 붙임
-            parts[-1] = f"{parts[-1]} {num}"
-        return "Korea: " + ", ".join([top] + mt + parts)
-    if top.endswith("Prov."):        # 도: 'Korea: Gyeongbuk Prov. 1344, Gyeonggam-ro, Gyeongju-si'
-        tail = ", ".join(mt + rest)
-        return f"Korea: {top} {tail}" if tail else f"Korea: {top}"
-    # 특별시·광역시·세종: 'Korea: 161, Sajik-ro, Jongno-gu, Seoul'
-    if mt:   # 특별·광역시는 도시명이 맨 끝이라, 산 이름은 맨 앞에
-        return "Korea: " + ", ".join(mt + rest + [top])
-    return "Korea: " + ", ".join(rest + [top])
+        prov_full = _OLD_PROV_FULL.get(top, raw_top)   # 통합특별시의 옛 도 지역
+    v = {"PROV": prov, "PROV_FULL": prov_full, "PROV_code": PROV_CODES.get(prov, ""),
+         "MCITY": top if metro else ""}
+
+    def en_items(t, r):
+        if not t:
+            return "", ""
+        city = [t] if (t in _METRO and not use_mcity) else []
+        return ", ".join(r + city), ", ".join(city + _descend(r))
+
+    def kr_items(ko_road, ko_jibun, t):
+        ktop, krest = _ko_parts(ko_road, ko_jibun)
+        for _name, mcity, ko_city, gus, _prov in _MERGED:
+            if t == mcity and krest and krest[0] in gus:
+                ktop = ko_city                                     # 전남광주통합특별시 서구 → 광주
+        kcity = [ktop] if (ktop and t in _METRO and not use_mcity) else []
+        return (", ".join(list(reversed(krest)) + kcity),          # 작은 지역부터 (쉼표)
+                " ".join(kcity + krest))                           # 큰 지역부터 (한국식 띄어쓰기)
+
+    # 도로명 항목: 도로명주소, 없으면 지번 / 지번 항목: 지번주소
+    jtop, jrest = _label_parts("", jibun_en, region_en)
+    v["en_road"], v["en_ROAD"] = en_items(top, rest)
+    v["en_jibun"], v["en_JIBUN"] = en_items(jtop, jrest)
+    v["kr_road"], v["kr_ROAD"] = kr_items(pt.get("road", ""), pt.get("jibun", ""), top)
+    v["kr_jibun"], v["kr_JIBUN"] = kr_items("", pt.get("jibun", ""), jtop)
+    v["MTN"] = mountain
+    v["KO"] = pt.get("road") or pt.get("jibun") or ""
+    lat, lon = pt.get("lat"), pt.get("lon")
+    if lat is not None and lon is not None:
+        v["DMS"] = f"{to_dms(lat, True)} {to_dms(lon, False)}"
+        v["DD"] = f"{lat:.6f}, {lon:.6f}"
+        v["DDM"] = f"{to_ddm(lat, True)} {to_ddm(lon, False)}"
+        v["LAT"], v["LON"] = f"{lat:.6f}", f"{lon:.6f}"
+    if pt.get("elev") is not None:
+        v["ELEV_NUM"] = f"{pt['elev']:.0f}"
+        v["ELEV"] = v["ELEV_NUM"] + " m"
+    return v
+
+
+def migrate_label_template(tpl, from_v=0):
+    """시험판에서 저장한 형식을 지금 항목으로 고침.
+    v0~2: {LOC}/{loc}, 'Gyeongbuk Prov.'를 내던 {PROV} / v3: {kr_loc}가 영문 큰 지역부터였음
+    v4: {…_road}·{…_jibun}·{kr_loc}·{kr_LOC}·{ROAD}·{JIBUN} → 도로명/지번 항목으로."""
+    if from_v < 3:
+        tpl = tpl.replace("{PROV} {en_loc}", "[{PROV} Prov. ]{en_loc}")
+        tpl = tpl.replace("{PROV}, {kr_loc}", "[{PROV} Prov., ]{kr_loc}")
+        tpl = re.sub(r"\{PROV\}(?! Prov\.)", "[{PROV} Prov.]", tpl)
+        tpl = tpl.replace("{loc}", "[{PROV} Prov. ]{en_loc}").replace("{LOC}", "[{PROV} Prov., ]{kr_loc}")
+    if from_v < 4:
+        tpl = tpl.replace("{kr_loc}", "{en_LOC}")
+    if from_v < 5:    # 주소 항목을 도로명 / 지번으로 나눔
+        for old, new in (("{en_loc}", "{en_road}"), ("{en_LOC}", "{en_ROAD}"), ("{kr_loc}", "{kr_road}"),
+                         ("{kr_LOC}", "{kr_ROAD}"), ("{ROAD}", "{en_road}"), ("{JIBUN}", "{en_jibun}")):
+            tpl = tpl.replace(old, new)
+    return tpl
+
+
+def template_from_old_options(tpl, opts):
+    """1.3.x의 '지번 주소 우선' 체크 설정을 형식에 옮김 (1.4에서 체크박스 대신 지번 항목으로).
+    '산 이름 포함'을 켜 두었는데 형식에 {MTN}이 없으면 [{MTN}, ]를 넣음."""
+    if opts.get("label_jibun_first"):
+        tpl = tpl.replace("{en_road}", "{en_jibun}").replace("{en_ROAD}", "{en_JIBUN}")
+    if opts.get("label_mountain") and "{MTN}" not in tpl:
+        tpl = re.sub(r"\{(en_road|en_ROAD|en_jibun|en_JIBUN)\}", r"[{MTN}, ]{\1}", tpl, count=1)
+    return tpl
+
+
+def label_fields_html():
+    rows = "".join(
+        f"<tr><td><b><code>{html.escape(k)}</code></b></td><td>{html.escape(d)}</td>"
+        f"<td style='color:#666'>{html.escape(e)}</td></tr>" for k, d, e in LABEL_FIELDS)
+    return (
+        "<h3>라벨 형식에 쓸 수 있는 항목</h3>"
+        "<p>형식 칸에 글자와 항목을 섞어 쓰면, 항목 자리에 선택한 지점의 값이 들어갑니다.<br>"
+        "예: <code>South Korea, {PROV_code}{MCITY}, {en_ROAD}, {DMS}, alt. {ELEV}</code><br>"
+        "→ South Korea, CB, Cheongju-si, Seowon-gu, Chungdae-ro 1, 36°37'32.2\"N 127°27'21.3\"E, alt. 71 m<br>"
+        "<span style='color:#666'>표의 예시는 충북대학교 자연대5호관(충청북도 청주시 서원구 충대로 1) 기준입니다.</span></p>"
+        "<table cellspacing='0' cellpadding='4' border='1' style='border-collapse:collapse'>"
+        "<tr><th>항목</th><th>내용</th><th>예시</th></tr>" + rows + "</table>"
+        "<ul>"
+        "<li>대소문자를 구분합니다. 주소는 소문자 <code>loc</code>가 작은 지역부터, 대문자 <code>LOC</code>가 큰 지역부터입니다.</li>"
+        "<li><b>[ ] 괄호</b>: 안의 항목이 비면 괄호 안 글자까지 함께 빠집니다. "
+        "<code>[{PROV} Prov. ]</code>는 도일 때만 'Gyeongbuk Prov. '가 되고 광역시면 통째로 빠집니다.</li>"
+        "<li>쉼표·세미콜론 사이 한 칸의 항목이 모두 비면 그 칸이 쉼표와 함께 빠집니다. "
+        "예: <code>…, alt. {ELEV}, …</code>는 고도가 없으면 'alt.'까지 빠집니다.</li>"
+        "<li><b>특별·광역시</b>: 형식에 <code>{MCITY}</code>가 있으면 도시명이 그 자리에 들어가고 주소에서는 빠집니다. "
+        "<code>{MCITY}</code>가 없으면 지금까지처럼 소문자 항목(<code>{en_road}</code> 등)은 맨 끝, "
+        "대문자 항목(<code>{en_ROAD}</code> 등)은 맨 앞에 도시명이 붙습니다.<br>"
+        "예: 기본 형식 <code>Korea: [{PROV} Prov. ]{en_road}</code> → "
+        "Korea: Chungbuk Prov. 1, Chungdae-ro, Seowon-gu, Cheongju-si / Korea: 161, Sajik-ro, Jongno-gu, Seoul</li>"
+        "<li><b>도로명 항목</b>(<code>_road</code>·<code>_ROAD</code>)은 도로명주소가 없으면 지번주소를 씁니다. "
+        "지번으로 쓰려면 <code>_jibun</code>·<code>_JIBUN</code> 항목을 쓰세요.</li>"
+        "<li><b>산 이름</b>은 <code>{MTN}</code> 자리에 들어가고, <b>산 이름 포함</b>을 끄거나 근처에 산이 없으면 비어 있습니다. "
+        "기본 형식처럼 <code>[{MTN}, ]</code>로 감싸 두면 비었을 때 쉼표까지 깔끔하게 빠집니다.</li>"
+        "<li>날짜·채집자처럼 프로그램이 모르는 내용은 글자로 적어 두면 그대로 복사됩니다.</li>"
+        "</ul>")
+
+
+# 카카오 한글 주소의 첫 낱말(광역 단위) → (공식 이름, 라벨용 광역 단위)
+# 카카오는 '광주 북구 …'처럼 줄여 쓰는데, 영문주소 검색에서 '광주'가 다른 지역과 섞이지 않도록
+# 공식 이름으로 바꿔 검색하고, 결과의 광역 단위가 맞는지 확인한다.
+_KO_TOP = [
+    (r"서울", "서울특별시", "Seoul"), (r"부산", "부산광역시", "Busan"), (r"대구", "대구광역시", "Daegu"),
+    (r"인천", "인천광역시", "Incheon"), (r"전남광주", "전남광주통합특별시", "Jeonnam-Gwangju"),
+    (r"광주(광역시)?$", "광주광역시", "Gwangju"),
+    (r"대전", "대전광역시", "Daejeon"), (r"울산", "울산광역시", "Ulsan"), (r"세종", "세종특별자치시", "Sejong"),
+    (r"경기", "경기도", "Gyeonggi Prov."), (r"강원", "강원특별자치도", "Gangwon Prov."),
+    (r"충북|충청북", "충청북도", "Chungbuk Prov."), (r"충남|충청남", "충청남도", "Chungnam Prov."),
+    (r"전북|전라북", "전북특별자치도", "Jeonbuk Prov."), (r"전남|전라남", "전라남도", "Jeonnam Prov."),
+    (r"경북|경상북", "경상북도", "Gyeongbuk Prov."), (r"경남|경상남", "경상남도", "Gyeongnam Prov."),
+    (r"제주", "제주특별자치도", "Jeju Prov."),
+]
+
+
+def _ko_top(addr):
+    """'광주 북구 용봉동 1' → ('광주', '광주광역시', 'Gwangju'), 모르면 None."""
+    toks = (addr or "").split()
+    if not toks:
+        return None
+    for pat, full, label in _KO_TOP:
+        if re.match(pat, toks[0]):
+            return toks[0], full, label
+    return None
+
+
+def _item_top(item):
+    """영문주소 결과의 광역 단위 (라벨용 축약), 알 수 없으면 ''."""
+    sn = (item.get("siNm") or "").strip()
+    if not sn:
+        parts = [x.strip() for x in (item.get("roadAddr") or item.get("jibunAddr") or "").split(",")
+                 if x.strip()]
+        sn = parts[-1] if parts else ""
+    return _abbrev_top(sn) if sn else ""
+
+
+def _same_top(found, expected):
+    """광역 단위가 같은지 (통합특별시와 옛 시·도는 같은 것으로 봄)."""
+    if not found or found == expected:
+        return True
+    for name, city, _ko, _gus, prov in _MERGED:      # 통합특별시 ↔ 옛 시·도 (옛 시 ↔ 옛 도는 다름)
+        if {found, expected} in ({name, city}, {name, prov}):
+            return True
+    return False
 
 
 def english_lookup(juso, road, jibun):
@@ -625,6 +944,22 @@ def english_lookup(juso, road, jibun):
     if juso is None or not juso.key:
         out["note"] = "영문주소 API 키 미설정"
         return out
+    top = _ko_top(road) or _ko_top(jibun)
+
+    def search(q, n):
+        """광역 단위를 공식 이름으로 바꿔 먼저 검색하고, 광역 단위가 다른 결과는 버림."""
+        queries = [q]
+        if top:
+            first = q.split()[0] if q.split() else ""
+            if first == top[0] and first != top[1]:
+                queries.insert(0, top[1] + q[len(first):])
+        for qq in queries:
+            items = juso.search(qq, n)
+            if top:
+                items = [it for it in items if _same_top(_item_top(it), top[2])]
+            if items:
+                return items
+        return []
 
     # 1) 정확한 건물 주소 일치
     for q in (road, jibun):
@@ -632,7 +967,7 @@ def english_lookup(juso, road, jibun):
             continue
         if q is jibun and not _LOT_RE.search(q):
             continue  # 번지가 없는 지역명은 2) 단계로
-        for it in juso.search(q, 5):
+        for it in search(q, 5):
             if q is road or _lot_matches(q, it):
                 out["road_en"] = it.get("roadAddr", "")
                 out["jibun_en"] = it.get("jibunAddr", "")
@@ -649,7 +984,7 @@ def english_lookup(juso, road, jibun):
         if len(tokens) - drop < 2:
             break
         q = " ".join(tokens[: len(tokens) - drop])
-        items = juso.search(q, 1)
+        items = search(q, 5)[:1]
         if items:
             dropped = tokens[len(tokens) - drop:]
             out["region_en"] = _region_from_item(items[0], dropped)
@@ -794,7 +1129,7 @@ def get_elevation(lat, lon):
         if v is not None:
             return float(v), "Copernicus DEM GLO-90 (Open-Meteo)"
     except Exception as e:  # noqa: BLE001
-        errors.append(f"Open-Meteo: {e}")
+        errors.append(f"Open-Meteo: {net_error_text(e)}")
     try:
         r = requests.get("https://api.opentopodata.org/v1/srtm30m",
                          params={"locations": f"{lat},{lon}"}, timeout=TIMEOUT)
@@ -803,7 +1138,7 @@ def get_elevation(lat, lon):
         if v is not None:
             return float(v), "SRTM 30 m (OpenTopoData)"
     except Exception as e:  # noqa: BLE001
-        errors.append(f"OpenTopoData: {e}")
+        errors.append(f"OpenTopoData: {net_error_text(e)}")
     raise ApiError("고도 조회 실패 — " + " / ".join(errors))
 
 
@@ -1142,17 +1477,18 @@ def run_async(bridge, kind, rid, fn, *args):
         try:
             bridge.done.emit(kind, rid, fn(*args))
         except Exception as e:  # noqa: BLE001
-            bridge.failed.emit(kind, rid, str(e))
+            bridge.failed.emit(kind, rid, net_error_text(e))
     threading.Thread(target=target, daemon=True).start()
 
 
-def show_key_guide(parent):
+def show_html_dialog(parent, title, html_text, size, links=False):
+    """HTML 안내 창 (닫으면 바로 정리 — 남겨 두면 종료할 때 메모리 오류가 날 수 있음)."""
     dlg = QDialog(parent)
-    dlg.setWindowTitle("API 키 발급 방법")
-    dlg.resize(620, 680)
+    dlg.setWindowTitle(title)
+    dlg.resize(*size)
     tb = QTextBrowser(dlg)
-    tb.setOpenExternalLinks(True)
-    tb.setHtml(KEY_GUIDE_HTML)
+    tb.setOpenExternalLinks(links)
+    tb.setHtml(html_text)
     btns = QDialogButtonBox(QDialogButtonBox.Close)
     btns.button(QDialogButtonBox.Close).setText("닫기")
     btns.rejected.connect(dlg.reject)
@@ -1161,6 +1497,10 @@ def show_key_guide(parent):
     lay.addWidget(btns)
     dlg.exec()
     dlg.deleteLater()
+
+
+def show_key_guide(parent):
+    show_html_dialog(parent, "API 키 발급 방법", KEY_GUIDE_HTML, (620, 680), links=True)
 
 
 def test_keys(keys):
@@ -1172,7 +1512,7 @@ def test_keys(keys):
             KakaoLocal(rest).coord2address(37.5665, 126.9780)
             out["kakao_rest_key"] = (True, "정상")
         except Exception as e:  # noqa: BLE001
-            out["kakao_rest_key"] = (False, str(e)[:160])
+            out["kakao_rest_key"] = (False, net_error_text(e)[:160])
     else:
         out["kakao_rest_key"] = (False, "비어 있음 (필수)")
     js = re.sub(r"[^0-9A-Za-z]", "", keys.get("kakao_js_key", ""))
@@ -1182,7 +1522,7 @@ def test_keys(keys):
             ok = msg.startswith("HTTP 200")
             out["kakao_js_key"] = (ok, "정상" if ok else msg.replace("\n", " ")[:220])
         except Exception as e:  # noqa: BLE001
-            out["kakao_js_key"] = (False, f"접속 실패: {e}"[:160])
+            out["kakao_js_key"] = (False, f"접속 실패: {net_error_text(e)}"[:160])
     else:
         out["kakao_js_key"] = (False, "비어 있음 (필수)")
     juso = keys.get("juso_eng_key", "")
@@ -1191,7 +1531,7 @@ def test_keys(keys):
             JusoEnglish(juso).search("세종대로 175", 1)
             out["juso_eng_key"] = (True, "정상")
         except Exception as e:  # noqa: BLE001
-            out["juso_eng_key"] = (False, str(e)[:160])
+            out["juso_eng_key"] = (False, net_error_text(e)[:160])
     else:
         out["juso_eng_key"] = (None, "비어 있음 (선택 — 영문 주소를 쓰지 않으면 괜찮음)")
     return out
@@ -1383,39 +1723,74 @@ class MainWindow(QMainWindow):
         hb = QHBoxLayout()
         b_fav = QPushButton("★ 즐겨찾기 추가")
         b_fav.clicked.connect(self.add_current_favorite)
-        lab = QLabel("라벨 옵션:")
+        lab = QLabel("옵션:")
         lab.setStyleSheet("color:#666")
         hb.addWidget(lab)
-        self.label_desc = QCheckBox("큰 단위부터")
+        self.label_desc = QCheckBox("영문 주소 큰 단위부터")
         self.label_desc.setToolTip(
-            "영문 주소 순서 — 선택 지점 정보의 영문 주소 칸과 라벨용 한 줄 복사에 모두 적용\n"
-            "해제(기본): Korea: Gyeongbuk Prov. 1344, Gyeonggam-ro, Gyeongju-si\n"
-            "체크: Korea: Gyeongbuk Prov., Gyeongju-si, Gyeonggam-ro 1344")
+            "선택 지점 정보의 영문 주소 칸을 큰 단위부터 표시\n"
+            "라벨의 주소 순서는 라벨 형식의 소문자 항목(작은 지역부터, 예: {en_road}) / 대문자 항목(큰 지역부터, 예: {en_ROAD})으로 정합니다.")
         self.label_desc.setChecked(bool(self.store.data["options"].get("label_desc", False)))
         self.label_desc.toggled.connect(self._save_label_order)
         hb.addWidget(self.label_desc)
-        self.label_jibun = QCheckBox("지번 주소 우선")
-        self.label_jibun.setToolTip(
-            "라벨용 한 줄 복사에 도로명 주소 대신 지번 주소를 먼저 사용\n"
-            "(지번 주소가 없으면 도로명 주소, 둘 다 없으면 행정구역)")
-        self.label_jibun.setChecked(bool(self.store.data["options"].get("label_jibun_first", False)))
-        self.label_jibun.toggled.connect(self._save_jibun_first)
-        hb.addWidget(self.label_jibun)
         self.label_mtn = QCheckBox("산 이름 포함")
         self.label_mtn.setToolTip(
-            "라벨용 한 줄 복사에 '가까운 산'에서 고른 산 이름을 넣음 (도 바로 뒤)\n"
-            "예: Korea: Chungbuk Prov. Mt. Songnisan, San 1, Sanae-ri, …")
+            "라벨 형식의 {MTN}에 '가까운 산'에서 고른 산 이름을 넣음\n"
+            "해제하면 {MTN}이 비어, [{MTN}, ]처럼 괄호로 감싼 부분은 쉼표까지 통째로 빠집니다.")
         self.label_mtn.setChecked(bool(self.store.data["options"].get("label_mountain", False)))
         self.label_mtn.toggled.connect(self._save_mountain_opt)
         hb.addWidget(self.label_mtn)
         hb.addStretch(1)
         grid.addLayout(hb, n_rows + 1, 0, 1, 3)
+        self.label_desc.toggled.connect(self.update_label_preview)
+        self.label_mtn.toggled.connect(self.update_label_preview)
+        self.mtn.currentIndexChanged.connect(self.update_label_preview)
+
+        # 라벨 형식 (1.4): {항목}을 섞어 자유롭게
+        opts = self.store.data["options"]
+        tpl = opts.get("label_template") or ""
+        if tpl and opts.get("label_template_v", 0) < LABEL_TEMPLATE_VERSION:
+            tpl = template_from_old_options(migrate_label_template(tpl, opts.get("label_template_v", 0)),
+                                            opts)
+        if not tpl:   # 처음 쓰면 1.3.x의 라벨 체크 설정(큰 단위부터·지번 우선·산 이름)에 맞춰 시작
+            tpl = ("Korea: [{PROV} Prov., ][{MTN}, ]{en_ROAD}, {DMS}, {ELEV}" if opts.get("label_desc")
+                   else LABEL_DEFAULT_TEMPLATE)
+            tpl = template_from_old_options(tpl, opts)
+        hb_t = QHBoxLayout()
+        lab_t = QLabel("라벨 형식:")
+        lab_t.setStyleSheet("color:#666")
+        self.label_tpl = QLineEdit(tpl)
+        self.label_tpl.setToolTip("{PROV} {PROV_FULL} {PROV_code} {MCITY} {en_road} {en_JIBUN} {kr_ROAD} {MTN} {DMS} {ELEV} … 를 글자와 섞어 씁니다.\n"
+                                  "[ ] 안에 쓴 글자는 안의 항목이 비면 함께 빠집니다. 예: [{PROV} Prov. ]\n"
+                                  "쓸 수 있는 항목은 오른쪽 '항목 보기'에서 확인하세요.")
+        self._tpl_timer = QTimer(self)
+        self._tpl_timer.setSingleShot(True)
+        self._tpl_timer.timeout.connect(self._write_label_template)
+        self.label_tpl.textChanged.connect(self._save_label_template)
+        b_fields = QPushButton("항목 보기")
+        b_fields.clicked.connect(self.show_label_fields)
+        self.b_tpl_reset = b_tpl_reset = QPushButton("기본값")
+        b_tpl_reset.clicked.connect(lambda: self.label_tpl.setText(self.label_default()))
+        self._update_reset_tooltip()
+        hb_t.addWidget(lab_t)
+        hb_t.addWidget(self.label_tpl, 1)
+        hb_t.addWidget(b_fields)
+        hb_t.addWidget(b_tpl_reset)
+        grid.addLayout(hb_t, n_rows + 2, 0, 1, 3)
+        self.label_preview = QLabel("")
+        self.label_preview.setWordWrap(True)
+        self.label_preview.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.label_preview.setMinimumHeight(self.label_preview.fontMetrics().lineSpacing() * 2 + 6)
+        grid.addWidget(self.label_preview, n_rows + 3, 0, 1, 3)
+        if hasattr(self, "cur"):
+            self.update_label_preview()
+
         hb2 = QHBoxLayout()            # 버튼은 옵션 아래 줄에
         hb2.addWidget(b_fav)
         hb2.addStretch(1)
         hb2.addWidget(b_label)
         hb2.addWidget(b_all)
-        grid.addLayout(hb2, n_rows + 2, 0, 1, 3)
+        grid.addLayout(hb2, n_rows + 4, 0, 1, 3)
 
         # 위: [검색 결과 | 지도 레이어], 아래: 선택 지점 정보
         top_row = QWidget()
@@ -1673,6 +2048,7 @@ class MainWindow(QMainWindow):
         self.mtn.clear()
         self.note.setText("")
         self.cur = {}
+        self.update_label_preview()
         self.run_js("clearPoint()")
         self.list_tabs.setCurrentIndex(0)
         self.statusBar().showMessage("초기화했습니다.", 2000)
@@ -1791,6 +2167,7 @@ class MainWindow(QMainWindow):
         self.edits["dms"].setText(f"{to_dms(lat, True)} {to_dms(lon, False)}")
         self.edits["ddm"].setText(f"{to_ddm(lat, True)} {to_ddm(lon, False)}")
         self.note.setText("")
+        self.update_label_preview()
         if move_map:
             self.run_js(f"setPoint({lat},{lon},{level or 'null'})")
 
@@ -1819,7 +2196,7 @@ class MainWindow(QMainWindow):
             res.update(english_lookup(juso, road, jibun))
         except Exception as e:  # noqa: BLE001
             res.update({"road_en": "", "jibun_en": "", "region_en": "",
-                        "note": f"영문주소 조회 실패: {e}"})
+                        "note": f"영문주소 조회 실패: {net_error_text(e)}"})
         return res
 
     # ── 결과 수신
@@ -1848,12 +2225,14 @@ class MainWindow(QMainWindow):
                             road_en=payload.get("road_en", ""), jibun_en=payload.get("jibun_en", ""),
                             region_en=payload.get("region_en", ""), done=True)
             self.render_en()
+            self.update_label_preview()
             self.store.add_recent(self._cur_point())
             self.refresh_saved_lists()
         elif kind == "elev":
             v, src = payload
             self.cur["elev"] = v
             self.edits["elev"].setText(f"{v:.0f} m   ({src})")
+            self.update_label_preview()
         elif kind == "eco":
             self.edits["landcover"].setText(payload.get("landcover", ""))
             self.edits["npveg"].setText(payload.get("npveg", ""))
@@ -1915,32 +2294,18 @@ class MainWindow(QMainWindow):
             QDesktopServices.openUrl(QUrl(href))
 
     def show_patch_notes(self):
-        dlg = QDialog(self)
-        dlg.setWindowTitle(f"{APP_NAME} 패치노트")
-        dlg.resize(480, 520)
-        tb = QTextBrowser(dlg)
-        tb.setHtml(patch_notes_html())
-        btns = QDialogButtonBox(QDialogButtonBox.Close)
-        btns.button(QDialogButtonBox.Close).setText("닫기")
-        btns.rejected.connect(dlg.reject)
-        lay = QVBoxLayout(dlg)
-        lay.addWidget(tb)
-        lay.addWidget(btns)
-        dlg.exec()
-        dlg.deleteLater()
+        show_html_dialog(self, f"{APP_NAME} 패치노트", patch_notes_html(), (480, 520))
+
+    def _set_option(self, key, value):
+        self.store.data["options"][key] = value
+        self.store.save()
 
     def _save_label_order(self, on):
-        self.store.data["options"]["label_desc"] = bool(on)
-        self.store.save()
+        self._set_option("label_desc", bool(on))
         self.render_en()
 
     def _save_mountain_opt(self, on):
-        self.store.data["options"]["label_mountain"] = bool(on)
-        self.store.save()
-
-    def _save_jibun_first(self, on):
-        self.store.data["options"]["label_jibun_first"] = bool(on)
-        self.store.save()
+        self._set_option("label_mountain", bool(on))
 
     def render_en(self):
         """영문 주소 3칸을 '큰 단위부터' 설정에 맞춰 다시 표시 (원본은 self.cur 에 보관)."""
@@ -1951,19 +2316,113 @@ class MainWindow(QMainWindow):
         self.edits["jibun_en"].setText(order_en(self.cur.get("jibun_en", ""), desc))
         self.edits["region_en"].setText(order_region(self.cur.get("region_en", ""), desc))
 
+    def current_label(self):
+        """지금 지점과 라벨 형식으로 만든 한 줄 (지점이 없으면 '')."""
+        if not self.cur:
+            return ""
+        tpl = self.label_tpl.text() or LABEL_DEFAULT_TEMPLATE
+        mountain = self.mountain_text() if self.label_mtn.isChecked() else ""
+        vals = label_values(self.cur, mountain=mountain, use_mcity="{MCITY}" in tpl)
+        return fill_label(tpl, vals)
+
+    def update_label_preview(self, *_):
+        if not hasattr(self, "label_preview"):
+            return
+        bad = label_unknown(self.label_tpl.text())
+        warn = ""
+        if bad:
+            warn = ("<span style='color:#c0392b'>알 수 없는 항목: "
+                    + html.escape(", ".join("{" + b + "}" for b in bad)) + "</span><br>")
+        if not self.cur:
+            body = "<span style='color:#999'>지점을 고르면 라벨 미리보기가 여기에 나옵니다.</span>"
+        else:
+            body = ("<span style='color:#666'>미리보기:</span> "
+                    + html.escape(self.current_label()))
+            if not self.cur.get("done"):
+                body += " <span style='color:#999'>(주소 조회 중…)</span>"
+        self.label_preview.setText(warn + body)
+
+    def _save_label_template(self, _text=None):
+        """형식 칸을 고치면 미리보기는 바로, 파일 저장은 입력이 0.5초 멈춘 뒤 한 번만."""
+        self.update_label_preview()
+        self._tpl_timer.start(500)
+
+    def _write_label_template(self):
+        self._tpl_timer.stop()
+        opts = self.store.data["options"]
+        if opts.get("label_template") == self.label_tpl.text():
+            return
+        opts["label_template"] = self.label_tpl.text()
+        opts["label_template_v"] = LABEL_TEMPLATE_VERSION
+        self.store.save()
+
+    def closeEvent(self, event):  # noqa: N802 (Qt 이름)
+        self._write_label_template()      # 저장 대기 중인 라벨 형식을 마저 저장
+        super().closeEvent(event)
+
+    def label_default(self):
+        """'기본값' 버튼이 넣는 형식 (항목 보기 창에서 바꿀 수 있음)."""
+        return self.store.data["options"].get("label_default_template") or LABEL_DEFAULT_TEMPLATE
+
+    def _update_reset_tooltip(self):
+        self.b_tpl_reset.setToolTip(f"기본 형식으로 되돌림: {self.label_default()}\n"
+                                    "(기본값은 '항목 보기' 창 아래쪽에서 바꿀 수 있습니다)")
+
+    def show_label_fields(self):
+        """항목 목록 + 기본값 고치기."""
+        dlg = QDialog(self)
+        dlg.setWindowTitle("라벨 형식 항목")
+        dlg.resize(720, 640)
+        tb = QTextBrowser(dlg)
+        tb.setHtml(label_fields_html())
+
+        box = QGroupBox("기본값 — 라벨 형식 옆 [기본값] 버튼을 누르면 이 형식이 들어갑니다", dlg)
+        ed = QLineEdit(self.label_default())
+        warn = QLabel("")
+        warn.setStyleSheet("color:#c0392b")
+
+        def check(text):
+            bad = label_unknown(text)
+            warn.setText("알 수 없는 항목: " + ", ".join("{" + b + "}" for b in bad) if bad else "")
+        ed.textChanged.connect(check)
+        check(ed.text())
+        b_cur = QPushButton("지금 형식 넣기")
+        b_cur.setToolTip("라벨 형식 칸에 지금 쓴 형식을 가져옴")
+        b_cur.clicked.connect(lambda: ed.setText(self.label_tpl.text()))
+        b_org = QPushButton("처음 값으로")
+        b_org.setToolTip(f"프로그램 기본 형식: {LABEL_DEFAULT_TEMPLATE}")
+        b_org.clicked.connect(lambda: ed.setText(LABEL_DEFAULT_TEMPLATE))
+        row = QHBoxLayout()
+        row.addWidget(ed, 1)
+        row.addWidget(b_cur)
+        row.addWidget(b_org)
+        bl = QVBoxLayout(box)
+        bl.addLayout(row)
+        bl.addWidget(warn)
+
+        btns = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Close)
+        btns.button(QDialogButtonBox.Save).setText("기본값 저장")
+        btns.button(QDialogButtonBox.Close).setText("닫기")
+        btns.accepted.connect(dlg.accept)
+        btns.rejected.connect(dlg.reject)
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(tb, 1)
+        lay.addWidget(box)
+        lay.addWidget(btns)
+        saved = dlg.exec() == QDialog.Accepted
+        new_default = ed.text().strip()
+        dlg.deleteLater()        # 닫힌 창은 바로 정리 (종료할 때 메모리 오류 방지)
+        if saved:
+            if not new_default or new_default == LABEL_DEFAULT_TEMPLATE:
+                new_default = ""                     # 프로그램 기본 형식을 그대로 씀
+            self._set_option("label_default_template", new_default)
+            self._update_reset_tooltip()
+            self.statusBar().showMessage(f"기본값을 저장했습니다: {self.label_default()}", 4000)
+
     def copy_label(self):
         if not self.cur:
             return
-        c = self.cur   # 화면 표시 순서와 관계없이 원본 영문 주소로 라벨을 만듦
-        parts = [label_address(c.get("road_en", ""), c.get("jibun_en", ""), c.get("region_en", ""),
-                               descending=self.label_desc.isChecked(),
-                               prefer_jibun=self.label_jibun.isChecked(),
-                               mountain=self.mountain_text() if self.label_mtn.isChecked() else ""),
-                 self.edits["dms"].text()]
-        if self.cur.get("elev") is not None:
-            parts.append(f"{self.cur['elev']:.0f} m")
-        self.copy(", ".join(parts))
-
+        self.copy(self.current_label())
 
 def main():
     # 로드뷰(3D 파노라마)가 제대로 그려지도록 내장 브라우저의 GPU 가속을 최대한 켬
